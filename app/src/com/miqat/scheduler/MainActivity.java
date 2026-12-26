@@ -77,6 +77,9 @@ public class MainActivity extends Activity implements Td.Listener {
 
     private ImageView qrView;
     private TextView linkStatus;
+    private String currentLink = "";
+    private String screen = "";
+    private LinearLayout contentList;
 
     static class Msg {
         long id;
@@ -222,6 +225,7 @@ public class MainActivity extends Activity implements Td.Listener {
 
     private void showLink() {
         clear();
+        screen = "link";
         title("ربط الحساب");
         body("افتح تليجرام، الإعدادات، الأجهزة، ربط جهاز سطح مكتب، وامسح الكود.");
         qrView = new ImageView(this);
@@ -230,8 +234,9 @@ public class MainActivity extends Activity implements Td.Listener {
         lp.bottomMargin = dp(12);
         root.addView(qrView, lp);
         linkStatus = body("بنستنى المسح...");
-        if (authState.equals("authorizationStateWaitOtherDeviceConfirmation")) {
-            linkStatus.setText("الكود جاهز. امسحه من تليجرام.");
+        if (!currentLink.isEmpty()) {
+            qrView.setImageBitmap(Qr.bitmap(currentLink, dp(240)));
+            linkStatus.setText("الكود جاهز. امسحه من تليجرام: الإعدادات، الأجهزة، ربط جهاز سطح مكتب.");
         }
         button("كود جديد", v -> {
             requestQr();
@@ -254,6 +259,7 @@ public class MainActivity extends Activity implements Td.Listener {
 
     private void showContent() {
         clear();
+        screen = "content";
         title("المحتوى");
         body("اكتب رسالتك في السيف مسج وحط العلامة في آخرها. التطبيق بيقرا الرسايل اللي فيها العلامة بس.");
         final EditText tag = new EditText(this);
@@ -275,32 +281,56 @@ public class MainActivity extends Activity implements Td.Listener {
             }
         });
         space();
-        if (tagged.isEmpty()) {
-            note("مفيش رسايل معلّمة. اكتب رسالتك في السيف مسج وحط العلامة في آخرها، وبعدين اضغط تحديث.", INK2);
-        } else {
-            note("لقينا " + tagged.size() + " رسالة معلّمة.", TEAL);
-            for (Msg m : tagged) {
-                Button b = new Button(this);
-                String line = m.text.replace('\n', ' ');
-                if (line.length() > 70) line = line.substring(0, 70) + "…";
-                b.setText(line + "  ·  " + m.kind);
-                b.setAllCaps(false);
-                b.setTextSize(14);
-                b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-                b.setOnClickListener(v -> showSchedule(m));
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                lp.bottomMargin = dp(6);
-                root.addView(b, lp);
-            }
-        }
+        contentList = new LinearLayout(this);
+        contentList.setOrientation(LinearLayout.VERTICAL);
+        root.addView(contentList);
+        renderContentList();
         space();
         button("الرئيسية", v -> showHome());
+        loadTagged();
+    }
+
+    private void renderContentList() {
+        if (contentList == null) return;
+        contentList.removeAllViews();
+        if (tagged.isEmpty()) {
+            TextView t = new TextView(this);
+            t.setText("مفيش رسايل معلّمة لسه. اكتب رسالتك في السيف مسج وحط العلامة في آخرها، وبعدين اضغط تحديث.");
+            t.setTextColor(INK2);
+            t.setPadding(dp(12), dp(10), dp(12), dp(10));
+            t.setBackgroundColor(SAND);
+            contentList.addView(t);
+            return;
+        }
+        TextView head = new TextView(this);
+        head.setText("لقينا " + tagged.size() + " رسالة معلّمة. اضغط على أي واحدة عشان تجدولها.");
+        head.setTextColor(TEAL);
+        head.setPadding(dp(12), dp(10), dp(12), dp(10));
+        head.setBackgroundColor(SAND);
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hlp.bottomMargin = dp(8);
+        contentList.addView(head, hlp);
+        for (Msg m : tagged) {
+            Button b = new Button(this);
+            String line = m.text.replace('\n', ' ');
+            if (line.length() > 70) line = line.substring(0, 70) + "…";
+            b.setText(line + "  ·  " + m.kind);
+            b.setAllCaps(false);
+            b.setTextSize(14);
+            b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            b.setOnClickListener(v -> showSchedule(m));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = dp(6);
+            contentList.addView(b, lp);
+        }
     }
 
     private void showSchedule(Msg m) {
         selected = m;
         clear();
+        screen = "schedule";
         title("جدولة رسالة");
         String line = m.text.replace('\n', ' ');
         if (line.length() > 160) line = line.substring(0, 160) + "…";
@@ -321,6 +351,7 @@ public class MainActivity extends Activity implements Td.Listener {
 
     private void showHome() {
         clear();
+        screen = "home";
         title("ميقات");
         String state = myId == 0 ? "محتاج ربط." : "متصل" + (myName.isEmpty() ? "" : " باسم " + myName);
         note(state, myId == 0 ? RED : TEAL);
@@ -533,6 +564,7 @@ public class MainActivity extends Activity implements Td.Listener {
                 requestQr();
                 break;
             case "authorizationStateWaitOtherDeviceConfirmation":
+                currentLink = link;
                 if (qrView != null && !link.isEmpty()) {
                     qrView.setImageBitmap(Qr.bitmap(link, dp(240)));
                     if (linkStatus != null) linkStatus.setText("الكود جاهز. امسحه من تليجرام: الإعدادات، الأجهزة، ربط جهاز سطح مكتب.");
@@ -553,10 +585,9 @@ public class MainActivity extends Activity implements Td.Listener {
     private void onResponse(String extra, JSONObject u) {
         if ("error".equals(u.optString("@type"))) {
             lastError = translateError(u.optInt("code"), u.optString("message"));
-            if (qrView != null && "authorizationStateWaitPhoneNumber".equals(authState)) {
-                requestQr();
+            if ("link".equals(screen) && linkStatus != null) {
+                linkStatus.setText(lastError);
             }
-            if (scheduledView != null) showHome();
             return;
         }
         switch (extra) {
@@ -616,7 +647,7 @@ public class MainActivity extends Activity implements Td.Listener {
                         tagged.add(msg);
                     }
                 }
-                if (!tagged.isEmpty()) showContent();
+                if ("content".equals(screen)) renderContentList();
                 break;
             }
             case "sched": {
