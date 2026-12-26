@@ -1,0 +1,61 @@
+name: build-tdlib-android
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/tdlib.yml'
+
+jobs:
+  tdlib:
+    name: TDLib 1.8.72 for arm64-v8a (JSON+Java interface)
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gperf php-cli cmake make perl unzip
+
+      - name: Fetch TDLib v1.8.72
+        run: git clone --depth 1 --branch v1.8.72 https://github.com/tdlib/td.git td
+
+      - name: Check build environment
+        working-directory: td/example/android
+        run: ./check-environment.sh
+
+      - name: Fetch Android SDK (NDK 23.2.8568313, cmake 3.22.1, platform 34)
+        working-directory: td/example/android
+        run: ./fetch-sdk.sh
+
+      - name: Limit OpenSSL to arm64-v8a
+        working-directory: td/example/android
+        run: |
+          sed -i 's/for ABI in arm64-v8a armeabi-v7a x86_64 x86 ; do/for ABI in arm64-v8a ; do/' build-openssl.sh
+          grep -n 'for ABI in' build-openssl.sh
+
+      - name: Build OpenSSL for Android (arm64-v8a)
+        working-directory: td/example/android
+        run: ./build-openssl.sh
+
+      - name: Build TDLib (JSON+Java, arm64-v8a, API 24)
+        working-directory: td/example/android
+        env:
+          MAKEFLAGS: -j4
+        run: |
+          sed -i 's|cmake --build \.|cmake --build . -- -j4|g' build-tdlib.sh
+          ./build-tdlib.sh SDK 23.2.8568313 third-party/openssl c++_static JSONJava 24 arm64-v8a
+
+      - name: Inspect output
+        working-directory: td/example/android
+        run: |
+          ls -la tdlib | head -30
+          find tdlib -name '*.so' -o -name '*.java' | head -20
+          du -sh tdlib/tdlib.zip || true
+
+      - name: Upload TDLib artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tdlib-android-arm64
+          path: td/example/android/tdlib/tdlib.zip
+          if-no-files-found: error
