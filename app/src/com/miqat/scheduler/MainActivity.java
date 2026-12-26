@@ -75,9 +75,11 @@ public class MainActivity extends Activity implements Td.Listener {
     private long selectedEpoch;
     private String lastError = "";
 
-    private ImageView qrView;
-    private TextView linkStatus;
-    private String currentLink = "";
+    private TextView loginStatus;
+    private EditText phoneInput;
+    private EditText codeInput;
+    private EditText passwordInput;
+    private String phone = "";
     private String screen = "";
     private LinearLayout contentList;
 
@@ -220,41 +222,126 @@ public class MainActivity extends Activity implements Td.Listener {
                 Toast.makeText(this, "مش قادر أفتح الإعدادات", Toast.LENGTH_SHORT).show();
             }
         });
-        button("التالي", v -> showLink());
+        button("التالي", v -> showLogin());
     }
 
-    private void showLink() {
+    private void showLogin() {
         clear();
-        screen = "link";
-        title("ربط الحساب");
-        body("افتح تليجرام، الإعدادات، الأجهزة، ربط جهاز سطح مكتب، وامسح الكود.");
-        qrView = new ImageView(this);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(240), dp(240));
-        lp.gravity = Gravity.CENTER_HORIZONTAL;
-        lp.bottomMargin = dp(12);
-        root.addView(qrView, lp);
-        linkStatus = body("بنستنى المسح...");
-        if (!currentLink.isEmpty()) {
-            qrView.setImageBitmap(Qr.bitmap(currentLink, dp(240)));
-            linkStatus.setText("الكود جاهز. امسحه من تليجرام: الإعدادات، الأجهزة، ربط جهاز سطح مكتب.");
-        }
-        button("كود جديد", v -> {
-            requestQr();
-            if (linkStatus != null) linkStatus.setText("بنجيب كود جديد...");
-        });
-        button("افتح تليجرام", v -> {
+        screen = "login";
+        title("الدخول");
+        body("اكتب رقم تليفونك بالصيغة الدولية، وهيوصلك كود جوه تطبيق تليجرام على نفس التليفون.");
+        phoneInput = field("رقم التليفون", phone, InputType.TYPE_CLASS_PHONE);
+        button("أرسل الكود", v -> sendPhone());
+        loginStatus = body(authState.equals("authorizationStateWaitPhoneNumber")
+                ? "بنجهّز الاتصال بتليجرام..." : "");
+        button("المخاطرة والخصوصية", v -> showRisk());
+    }
+
+    private void showLoginCode() {
+        clear();
+        screen = "login";
+        title("الكود");
+        body("الكود بيوصل من «تليجرام» جوه تطبيق تليجرام نفسه. بدّل للتطبيق، انسخ الكود، وارجع هنا.");
+        codeInput = field("الكود", "", InputType.TYPE_CLASS_NUMBER);
+        button("الصق", v -> {
             try {
-                Intent i = getPackageManager().getLaunchIntentForPackage("org.telegram.messenger");
-                if (i == null) i = getPackageManager().getLaunchIntentForPackage("org.telegram.messenger.web");
-                if (i == null) {
-                    Toast.makeText(this, "تليجرام مش مركّب على التليفون", Toast.LENGTH_SHORT).show();
-                } else {
-                    startActivity(i);
+                android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                        getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm != null && cm.hasPrimaryClip() && cm.getPrimaryClip().getItemCount() > 0) {
+                    String pasted = String.valueOf(cm.getPrimaryClip().getItemAt(0).coerceToText(this));
+                    codeInput.setText(pasted.replaceAll("[^0-9]", ""));
                 }
-            } catch (Exception e) {
-                Toast.makeText(this, "مش قادر أفتح تليجرام", Toast.LENGTH_SHORT).show();
+            } catch (Exception ignored) {
             }
         });
+        button("تأكيد", v -> sendCode());
+        loginStatus = body("");
+        button("طلب كود جديد", v -> showLogin());
+    }
+
+    private void showLoginPassword() {
+        clear();
+        screen = "login";
+        title("باسورد التحقق بخطوتين");
+        body("الحساب عليه باسورد إضافي. اكتبه هنا عشان نكمّل.");
+        passwordInput = field("الباسورد", "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        button("تأكيد", v -> sendPassword());
+        loginStatus = body("");
+    }
+
+    private EditText field(String hint, String value, int inputType) {
+        EditText e = new EditText(this);
+        e.setHint(hint);
+        e.setText(value);
+        e.setInputType(inputType);
+        e.setTextSize(16);
+        root.addView(e, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        return e;
+    }
+
+    private void sendPhone() {
+        String raw = phoneInput == null ? "" : phoneInput.getText().toString();
+        String digits = raw.replaceAll("[^0-9+]", "");
+        if (digits.startsWith("00")) digits = "+" + digits.substring(2);
+        if (!digits.startsWith("+") || digits.length() < 8) {
+            if (loginStatus != null) loginStatus.setText("اكتب الرقم بالصيغة الدولية، مثلاً +201234567890");
+            return;
+        }
+        phone = digits;
+        prefs.edit().putString("phone", phone).apply();
+        if (loginStatus != null) loginStatus.setText("بنطلب الكود...");
+        JSONObject req = new JSONObject();
+        try {
+            req.put("@type", "setAuthenticationPhoneNumber");
+            req.put("phone_number", phone);
+            JSONObject st = new JSONObject();
+            st.put("@type", "phoneNumberAuthenticationSettings");
+            st.put("allow_flash_call", false);
+            st.put("allow_missed_call", false);
+            st.put("is_current_phone_number", true);
+            st.put("has_unknown_phone_number", false);
+            st.put("allow_sms_retriever_api", false);
+            st.put("firebase_authentication_settings",
+                    new JSONObject().put("@type", "firebaseAuthenticationSettingsAndroid"));
+            st.put("authentication_tokens", new JSONArray());
+            req.put("settings", st);
+            td.send(req);
+        } catch (Exception e) {
+            if (loginStatus != null) loginStatus.setText("مش قادر أبعت الطلب.");
+        }
+    }
+
+    private void sendCode() {
+        String code = codeInput == null ? "" : codeInput.getText().toString().replaceAll("[^0-9]", "");
+        if (code.length() < 3) {
+            if (loginStatus != null) loginStatus.setText("الكود ناقص.");
+            return;
+        }
+        if (loginStatus != null) loginStatus.setText("بنتحقق...");
+        JSONObject req = new JSONObject();
+        try {
+            req.put("@type", "checkAuthenticationCode");
+            req.put("code", code);
+            td.send(req);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void sendPassword() {
+        String pw = passwordInput == null ? "" : passwordInput.getText().toString();
+        if (pw.isEmpty()) {
+            if (loginStatus != null) loginStatus.setText("اكتب الباسورد.");
+            return;
+        }
+        if (loginStatus != null) loginStatus.setText("بنتحقق...");
+        JSONObject req = new JSONObject();
+        try {
+            req.put("@type", "checkAuthenticationPassword");
+            req.put("password", pw);
+            td.send(req);
+        } catch (Exception ignored) {
+        }
     }
 
     private void showContent() {
@@ -368,13 +455,13 @@ public class MainActivity extends Activity implements Td.Listener {
         });
         button("جدولة رسالة", v -> {
             if (myId == 0) {
-                showLink();
+                showLogin();
             } else {
                 showContent();
             }
         });
         if (myId == 0) {
-            button("ربط الحساب", v -> showLink());
+            button("الدخول", v -> showLogin());
         }
         if (myId != 0) loadScheduled();
     }
@@ -382,10 +469,6 @@ public class MainActivity extends Activity implements Td.Listener {
     private LinearLayout scheduledView;
 
     // ---------------------------------------------------------------- actions
-
-    private void requestQr() {
-        td.send("{\"@type\":\"requestQrCodeAuthentication\",\"other_user_ids\":[]}");
-    }
 
     private void sendTdlibParameters() {
         try {
@@ -521,8 +604,8 @@ public class MainActivity extends Activity implements Td.Listener {
             JSONObject cs = u.optJSONObject("connection_state");
             final String s = cs == null ? "" : cs.optString("@type");
             ui.post(() -> {
-                if (linkStatus != null && "connectionStateConnecting".equals(s)) {
-                    linkStatus.setText("بنتصل بتليجرام...");
+                if (loginStatus != null && "connectionStateConnecting".equals(s)) {
+                    loginStatus.setText("بنتصل بتليجرام...");
                 }
             });
             return;
@@ -561,14 +644,15 @@ public class MainActivity extends Activity implements Td.Listener {
                 }
                 break;
             case "authorizationStateWaitPhoneNumber":
-                requestQr();
-                break;
-            case "authorizationStateWaitOtherDeviceConfirmation":
-                currentLink = link;
-                if (qrView != null && !link.isEmpty()) {
-                    qrView.setImageBitmap(Qr.bitmap(link, dp(240)));
-                    if (linkStatus != null) linkStatus.setText("الكود جاهز. امسحه من تليجرام: الإعدادات، الأجهزة، ربط جهاز سطح مكتب.");
+                if ("login".equals(screen) && loginStatus != null) {
+                    loginStatus.setText("جاهز. اكتب رقمك واضغط أرسل الكود.");
                 }
+                break;
+            case "authorizationStateWaitCode":
+                showLoginCode();
+                break;
+            case "authorizationStateWaitPassword":
+                showLoginPassword();
                 break;
             case "authorizationStateReady":
                 td.send("{\"@type\":\"getMe\",\"@extra\":\"me\"}");
@@ -585,8 +669,8 @@ public class MainActivity extends Activity implements Td.Listener {
     private void onResponse(String extra, JSONObject u) {
         if ("error".equals(u.optString("@type"))) {
             lastError = translateError(u.optInt("code"), u.optString("message"));
-            if ("link".equals(screen) && linkStatus != null) {
-                linkStatus.setText(lastError);
+            if ("login".equals(screen) && loginStatus != null) {
+                loginStatus.setText(lastError);
             }
             return;
         }
@@ -711,8 +795,23 @@ public class MainActivity extends Activity implements Td.Listener {
         if (m.contains("PEER_ID_INVALID")) {
             return "الشات الهدف اتشال أو اتقفل.";
         }
+        if (m.contains("PHONE_NUMBER_INVALID")) {
+            return "الرقم مش صحيح. اكتبه بالصيغة الدولية، مثلاً +201234567890.";
+        }
+        if (m.contains("PHONE_CODE_INVALID")) {
+            return "الكود غلط. راجع الأرقام وجرب تاني.";
+        }
+        if (m.contains("PHONE_CODE_EXPIRED")) {
+            return "الكود انتهت صلاحيته. اطلب كود جديد.";
+        }
+        if (m.contains("PASSWORD_HASH_INVALID")) {
+            return "الباسورد غلط. جرب تاني.";
+        }
+        if (m.contains("PHONE_NUMBER_BANNED")) {
+            return "الرقم ده محظور عند تليجرام.";
+        }
         if (m.contains("FLOOD_WAIT") || code == 429) {
-            return "تليجرام طلب استنى شوية. هحاول تاني بعدها.";
+            return "تليجرام طلب استنى شوية قبل ما نطلب كود تاني. استنى وجرب بعدها.";
         }
         if (m.contains("AUTH_KEY_UNREGISTERED") || m.contains("Unauthorized") || code == 401) {
             return "الجلسة اتلغت. اربط تاني.";

@@ -12,7 +12,6 @@ SDK="${ANDROID_SDK:-$BUILD/sdk}"
 BT="$SDK/build-tools/34.0.0"
 PLATFORM="$SDK/platforms/android-34/android.jar"
 TDZIP="${TD_ZIP:-$BUILD/tdlib.zip}"
-ZXING="${ZXING_JAR:-$BUILD/core-3.5.3.jar}"
 KEYS="${KEYS_DIR:-/workspace/miqat-keys}"
 OUT="${OUT_DIR:-$ROOT/out}"
 
@@ -47,12 +46,6 @@ if [ ! -x "$BT/aapt2" ]; then
   mv "$top" "$SDK/platforms/android-34"
 fi
 [ -f "$PLATFORM" ] || die "android.jar not found at $PLATFORM"
-
-# ---------------------------------------------------------------- zxing (QR encoder)
-if [ ! -s "$ZXING" ]; then
-  echo "== fetching zxing core"
-  curl -fsSL -o "$ZXING" https://repo1.maven.org/maven2/com/google/zxing/core/3.5.3/core-3.5.3.jar
-fi
 
 # ---------------------------------------------------------------- TDLib payload
 echo "== unpacking TDLib"
@@ -115,7 +108,7 @@ echo "== aapt2 link"
 echo "== javac"
 mkdir -p "$BUILD/classes"
 find "$ROOT/app/src" "$TD_JAVA" "$BUILD/gen" "$SECRETS_DIR" -name '*.java' > "$BUILD/sources.txt"
-javac -nowarn -encoding UTF-8 --release 8 -classpath "$PLATFORM:$ZXING" \
+javac -nowarn -encoding UTF-8 --release 8 -classpath "$PLATFORM" \
   -d "$BUILD/classes" @"$BUILD/sources.txt" 2>&1 | grep -v "^Note:" || true
 [ -f "$BUILD/classes/com/miqat/scheduler/MainActivity.class" ] || die "javac failed"
 
@@ -127,7 +120,7 @@ rm -rf "$SECRETS_DIR"
 echo "== d8"
 mkdir -p "$BUILD/dex"
 CLASSES=$(find "$BUILD/classes" -name '*.class' -print)
-"$BT/d8" --release --min-api 24 --lib "$PLATFORM" --output "$BUILD/dex" $CLASSES "$ZXING"
+"$BT/d8" --release --min-api 24 --lib "$PLATFORM" --output "$BUILD/dex" $CLASSES
 
 # ---------------------------------------------------------------- package
 echo "== packaging"
