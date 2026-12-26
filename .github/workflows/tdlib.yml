@@ -42,7 +42,11 @@ jobs:
         working-directory: td/example/android
         env:
           CMAKE_BUILD_PARALLEL_LEVEL: 4
-        run: ./build-tdlib.sh SDK 23.2.8568313 third-party/openssl c++_static JSONJava 24 arm64-v8a
+        run: |
+          # Release instead of RelWithDebInfo: the final link of libtdjni.so is the slowest
+          # step and debug info makes it several minutes slower.
+          sed -i 's/-DCMAKE_BUILD_TYPE=RelWithDebInfo/-DCMAKE_BUILD_TYPE=Release/' build-tdlib.sh
+          ./build-tdlib.sh SDK 23.2.8568313 third-party/openssl c++_static JSONJava 24 arm64-v8a
 
       - name: Inspect output
         working-directory: td/example/android
