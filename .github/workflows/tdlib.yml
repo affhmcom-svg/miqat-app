@@ -41,10 +41,8 @@ jobs:
       - name: Build TDLib (JSON+Java, arm64-v8a, API 24)
         working-directory: td/example/android
         env:
-          MAKEFLAGS: -j4
-        run: |
-          sed -i 's|cmake --build \.|cmake --build . -- -j4|g' build-tdlib.sh
-          ./build-tdlib.sh SDK 23.2.8568313 third-party/openssl c++_static JSONJava 24 arm64-v8a
+          CMAKE_BUILD_PARALLEL_LEVEL: 4
+        run: ./build-tdlib.sh SDK 23.2.8568313 third-party/openssl c++_static JSONJava 24 arm64-v8a
 
       - name: Inspect output
         working-directory: td/example/android

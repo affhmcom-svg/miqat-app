@@ -68,10 +68,24 @@ echo "== generating build constants"
 SECRETS_DIR="$BUILD/gen-secrets"
 rm -rf "$SECRETS_DIR"
 mkdir -p "$SECRETS_DIR/com/miqat/scheduler"
-API_ID=$(tr -d '[:space:]' < "$API_ID_FILE")
-API_HASH=$(tr -d '[:space:]' < "$API_HASH_FILE")
+normalize() { # $1 = input file, $2 = output file
+  python3 - "$1" "$2" <<'PY'
+import sys
+raw = open(sys.argv[1], encoding='utf-8', errors='replace').read()
+table = {ord('\u0660') + i: ord('0') + i for i in range(10)}
+table.update({ord('\u06F0') + i: ord('0') + i for i in range(10)})
+raw = raw.translate(table)
+raw = ''.join(ch for ch in raw if ch.isascii() and ch.isalnum())
+open(sys.argv[2], 'w', encoding='utf-8').write(raw)
+PY
+}
+normalize "$API_ID_FILE" "$BUILD/.id.tmp"
+normalize "$API_HASH_FILE" "$BUILD/.hash.tmp"
+API_ID=$(cat "$BUILD/.id.tmp")
+API_HASH=$(cat "$BUILD/.hash.tmp")
+rm -f "$BUILD/.id.tmp" "$BUILD/.hash.tmp"
 case "$API_ID" in
-  ''|*[!0-9]*) die "api_id is not numeric";;
+  ''|*[!0-9]*) die "api_id is not numeric after normalisation";;
 esac
 [ ${#API_HASH} -ge 16 ] || die "api_hash looks too short"
 umask 077
